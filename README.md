@@ -1,0 +1,260 @@
+# 🦙 Streamlit Local Chat
+
+A private, fully local chat interface for large language models, built with [Streamlit](https://streamlit.io) and [Ollama](https://ollama.com).
+
+Every prompt and every response stays on your own machine. There are no API keys, no cloud calls and no per-token bills, so it suits sensitive documents, offline work, or simply comparing open-weight models side by side.
+
+---
+
+## Contents
+
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Prerequisites](#prerequisites)
+- [Quick start](#quick-start)
+- [Usage](#usage)
+- [Configuration](#configuration)
+- [Project structure](#project-structure)
+- [Development](#development)
+- [Troubleshooting](#troubleshooting)
+- [Security notes](#security-notes)
+- [Roadmap](#roadmap)
+
+---
+
+## Features
+
+- **Runs 100% locally.** Talks only to an Ollama server on your machine (or your own network).
+- **Streaming responses.** Text appears token by token instead of after a long wait.
+- **Model picker.** The sidebar lists every model you've pulled with Ollama, so you can switch between, say, `llama3` and `qwen3.8:27b` without touching code.
+- **Editable system prompt.** Change the assistant's behavior on the fly.
+- **Temperature control.** Slide between precise (0.0) and creative (1.5).
+- **Conversation memory.** The full chat history is sent on each turn, so follow-up questions work.
+- **Clear chat.** One click to start fresh.
+- **Friendly errors.** Clear messages if Ollama isn't running or a model hasn't been pulled, instead of a raw stack trace.
+- **Reproducible environment.** Dependencies are pinned in `uv.lock`.
+
+---
+
+## How it works
+
+```
+┌──────────────┐   chat messages   ┌──────────────────┐   HTTP (localhost:11434)   ┌──────────────┐
+│   Browser    │ ────────────────▶ │  Streamlit app   │ ─────────────────────────▶ │    Ollama    │
+│ localhost:   │ ◀──────────────── │    (app.py)      │ ◀───────────────────────── │  (llama3,    │
+│    8501      │  streamed reply   │                  │      token stream          │   qwen, …)   │
+└──────────────┘                   └──────────────────┘                            └──────────────┘
+```
+
+1. You type a message into the chat box.
+2. Streamlit appends it to the conversation stored in `st.session_state`.
+3. The app sends the system prompt plus the full history to Ollama with `stream=True`.
+4. `st.write_stream` renders tokens as they arrive, and the finished reply is saved to the history.
+
+---
+
+## Prerequisites
+
+| Requirement | Notes |
+|---|---|
+| **macOS, Linux or Windows** | Developed and tested on macOS (Apple Silicon). |
+| **[Ollama](https://ollama.com/download)** | Must be installed and running. |
+| **At least one model** | e.g. `ollama pull llama3` (~4.7 GB). |
+| **[uv](https://docs.astral.sh/uv/)** | Python package and environment manager. It installs Python 3.12 for you if needed. |
+| **RAM** | Roughly 8 GB free for an 8B model; much more for larger models (a 27B model is ~18 GB on disk). |
+
+Install uv if you don't have it:
+
+```bash
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Windows (PowerShell)
+powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+---
+
+## Quick start
+
+```bash
+# 1. Clone the repo
+git clone https://github.com/emnwankwoo/streamlit_app.git
+cd streamlit_app
+
+# 2. Create the virtual environment and install exact pinned dependencies
+uv sync
+
+# 3. Make sure Ollama is running and has a model
+ollama pull llama3
+ollama list
+
+# 4. Launch the app
+uv run streamlit-app
+```
+
+Your browser should open at **http://localhost:8501**.
+
+> `uv run streamlit-app` is a shortcut defined in `pyproject.toml`. The long form, `uv run streamlit run app.py`, does exactly the same thing.
+
+No need to activate the virtual environment: `uv run` uses `.venv` automatically and keeps it in sync with `uv.lock`.
+
+---
+
+## Usage
+
+1. **Pick a model** from the sidebar dropdown. It defaults to the first model whose name starts with `llama3`.
+2. **Optionally adjust** the system prompt and temperature.
+3. **Chat.** The first message may take a few seconds while Ollama loads the model into memory. Later replies are much faster.
+4. **Clear chat** in the sidebar resets the conversation.
+
+### Choosing a model
+
+| Model | Size | Good for |
+|---|---|---|
+| `llama3` (8B) | ~4.7 GB | Fast, light; general chat, drafting, summaries |
+| `qwen3.8:27b` | ~18 GB | Stronger reasoning and technical answers; needs more RAM and is slower |
+
+Any model from the [Ollama library](https://ollama.com/library) works. Pull it and it appears in the dropdown:
+
+```bash
+ollama pull mistral
+```
+
+To see which models are loaded in memory right now:
+
+```bash
+ollama ps
+```
+
+---
+
+## Configuration
+
+### Ollama host
+
+By default the app connects to `http://localhost:11434`. To use Ollama running on another machine (a GPU server on your LAN, for example):
+
+```bash
+OLLAMA_HOST=http://192.168.1.50:11434 uv run streamlit-app
+```
+
+### Streamlit settings
+
+Create `.streamlit/config.toml` in the project root:
+
+```toml
+[server]
+port = 8501
+address = "localhost"      # only reachable from this computer
+
+[browser]
+gatherUsageStats = false   # opt out of Streamlit's anonymous telemetry
+```
+
+### Defaults in code
+
+These live at the top of `app.py`:
+
+| Setting | Default |
+|---|---|
+| `DEFAULT_MODEL` | `"llama3"` |
+| System prompt | `"You are a helpful assistant. Keep answers short and clear."` |
+| Temperature | `0.7` |
+
+---
+
+## Project structure
+
+```
+streamlit_app/
+├── app.py                      # The Streamlit chat app
+├── pyproject.toml              # Project metadata, dependencies, CLI entry point
+├── uv.lock                     # Exact pinned dependency versions (commit this)
+├── .python-version             # Python version used by uv (3.12)
+├── .gitignore                  # Excludes .venv, caches, etc.
+├── README.md
+└── src/
+    └── streamlit_app/
+        └── __init__.py         # main() → launches app.py (powers `uv run streamlit-app`)
+```
+
+---
+
+## Development
+
+```bash
+# Add a runtime dependency
+uv add pandas
+
+# Add a dev-only dependency (e.g. faster auto-reload)
+uv add --dev watchdog
+
+# Remove a dependency
+uv remove pandas
+
+# Upgrade everything within allowed ranges
+uv lock --upgrade && uv sync
+
+# Activate the venv manually (optional)
+source .venv/bin/activate      # deactivate with: deactivate
+```
+
+Streamlit reloads when `app.py` changes. Save the file, and the browser offers to rerun (or reruns automatically if you enable "Always rerun").
+
+### Committing
+
+```bash
+git add .
+git commit -m "Describe the change"
+git push
+```
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Yellow sidebar warning: *"Couldn't reach Ollama…"* | Start Ollama (open the app, or run `ollama serve`). Check with `ollama list`. |
+| *"Model 'xyz' isn't installed"* | `ollama pull xyz` |
+| First reply is very slow | Normal: the model is loading into memory. Check `ollama ps`. |
+| App opens on port **8502** instead of 8501 | Another instance is still running. Stop it with `Ctrl + C`, or `lsof -i :8501` then `kill <PID>`. |
+| `streamlit_app: command not found` | The command uses a hyphen: `uv run streamlit-app`. |
+| `command not found: streamlit` | Prefix with `uv run`, or activate the venv first. |
+| Replies are poor or ignore instructions | Try a larger or newer model, lower the temperature, or tighten the system prompt. |
+| Out-of-memory or system slowdown | Use a smaller model, or close other heavy apps. |
+
+---
+
+## Security notes
+
+- **No authentication.** Anyone who can reach the app's URL can use your models. Streamlit prints a *Network URL* (e.g. `http://192.168.x.x:8501`) that makes the app reachable from your whole Wi-Fi network. Set `address = "localhost"` (see [Configuration](#configuration)) unless you need LAN access.
+- **Don't expose it to the internet** as is. If you need remote access, put it behind a reverse proxy with TLS and add authentication (Streamlit supports OIDC via `st.login()`).
+- **Model output is untrusted.** The app renders replies with `st.write`, which escapes raw HTML. Don't switch to `unsafe_allow_html=True` for model-generated content.
+- **Secrets.** This app needs none. If you add any later (API keys and the like), keep them in `.streamlit/secrets.toml` and add that file to `.gitignore`.
+
+---
+
+## Roadmap
+
+Ideas for future versions:
+
+- [ ] Upload PDFs and chat with them (local RAG with embeddings and a vector store)
+- [ ] Save and load conversations
+- [ ] Show token speed and response time
+- [ ] Side-by-side comparison of two models on the same prompt
+- [ ] Docker image for one-command deployment
+- [ ] Optional login with `st.login()`
+
+---
+
+## Acknowledgements
+
+- [Streamlit](https://streamlit.io): the Python web app framework
+- [Ollama](https://ollama.com): local LLM runtime
+- [uv](https://docs.astral.sh/uv/): fast Python packaging by Astral
+
+---
+
+**Author:** Emmanuel Nwankwo ([@emnwankwoo](https://github.com/emnwankwoo))
