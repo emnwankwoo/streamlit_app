@@ -15,6 +15,7 @@ Every prompt and every response stays on your own machine. There are no API keys
 - [Usage](#usage)
 - [Configuration](#configuration)
 - [Project structure](#project-structure)
+- [Testing with promptfoo](#testing-with-promptfoo)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
 - [Security notes](#security-notes)
@@ -33,6 +34,7 @@ Every prompt and every response stays on your own machine. There are no API keys
 - **Clear chat.** One click to start fresh.
 - **Friendly errors.** Clear messages if Ollama isn't running or a model hasn't been pulled, instead of a raw stack trace.
 - **Reproducible environment.** Dependencies are pinned in `uv.lock`.
+- **Testable with promptfoo.** The chat logic lives in a plain Python module, and promptfoo calls that same module, so evals cover the real app code rather than a copy of it.
 
 ---
 
@@ -48,8 +50,17 @@ Every prompt and every response stays on your own machine. There are no API keys
 
 1. You type a message into the chat box.
 2. Streamlit appends it to the conversation stored in `st.session_state`.
-3. The app sends the system prompt plus the full history to Ollama with `stream=True`.
+3. `build_messages()` puts the system prompt first, followed by the full history, and `stream_reply()` sends that to Ollama with `stream=True`.
 4. `st.write_stream` renders tokens as they arrive, and the finished reply is saved to the history.
+
+The code is split in two:
+
+| File | What it does |
+|---|---|
+| `src/streamlit_app/core.py` | Everything that talks to the model: defaults, client, message building, streaming. No Streamlit imports. |
+| `app.py` | The UI only: sidebar, chat history, error messages. It imports its logic from `core.py`. |
+
+That split is what makes testing possible. promptfoo's Python provider (`evals/provider.py`) imports the same `core.py` functions, so a passing eval tells you something about the app itself, not just about the model.
 
 ---
 
@@ -154,13 +165,14 @@ gatherUsageStats = false   # opt out of Streamlit's anonymous telemetry
 
 ### Defaults in code
 
-These live at the top of `app.py`:
+These live at the top of `src/streamlit_app/core.py`, and both the app and the evals read them:
 
 | Setting | Default |
 |---|---|
 | `DEFAULT_MODEL` | `"llama3"` |
-| System prompt | `"You are a helpful assistant. Keep answers short and clear."` |
-| Temperature | `0.7` |
+| `DEFAULT_SYSTEM_PROMPT` | `"You are a helpful assistant. Keep answers short and clear."` |
+| `DEFAULT_TEMPERATURE` | `0.7` |
+| `OLLAMA_HOST` | `$OLLAMA_HOST`, or `http://localhost:11434` |
 
 ---
 
@@ -168,7 +180,10 @@ These live at the top of `app.py`:
 
 ```
 streamlit_app/
-├── app.py                      # The Streamlit chat app
+├── app.py                      # Streamlit UI (imports its logic from core.py)
+├── promptfooconfig.yaml        # promptfoo eval suite
+├── evals/
+│   └── provider.py             # promptfoo Python provider → calls core.py
 ├── pyproject.toml              # Project metadata, dependencies, CLI entry point
 ├── uv.lock                     # Exact pinned dependency versions (commit this)
 ├── .python-version             # Python version used by uv (3.12)
@@ -176,8 +191,100 @@ streamlit_app/
 ├── README.md
 └── src/
     └── streamlit_app/
-        └── __init__.py         # main() → launches app.py (powers `uv run streamlit-app`)
+        ├── __init__.py         # main() → launches app.py (powers `uv run streamlit-app`)
+        └── core.py             # Chat logic shared by the app and the evals
 ```
+
+---
+
+## Testing with promptfoo
+
+[promptfoo](https://www.promptfoo.dev) runs a list of test prompts through the app and checks each reply against assertions you define. It's a CLI (Node.js), so nothing extra goes into the Python environment.
+
+### How it's wired
+
+```
+promptfooconfig.yaml ──▶ evals/provider.py ──▶ streamlit_app/core.py ──▶ Ollama
+   (tests + asserts)       (call_api)           (same code as app.py)
+```
+
+`evals/provider.py` exposes the `call_api(prompt, options, context)` function promptfoo expects. For each test it:
+
+1. takes the prompt (plus any earlier turns passed in the `history` var),
+2. builds the message list with `core.build_messages()`, the same function the UI uses,
+3. calls `core.get_reply()`, which wraps the same streaming call the UI makes,
+4. returns the text along with the model, temperature and elapsed time as metadata.
+
+### Prerequisites
+
+- [Node.js](https://nodejs.org) 20 or newer (for `npx`)
+- Ollama running, with the models named in `promptfooconfig.yaml` pulled (`llama3` by default)
+- `uv sync` run at least once, so `.venv` exists. The config points promptfoo at `.venv/bin/python` (on Windows, change it to `.venv/Scripts/python.exe`).
+
+### Run the evals
+
+```bash
+uv sync
+```
+
+```bash
+npx promptfoo@latest eval
+```
+
+```bash
+npx promptfoo@latest view
+```
+
+`eval` prints a pass/fail table in the terminal, and `view` opens the results in a browser. promptfoo caches responses, so to force fresh model calls after changing the prompt or the model, add `--no-cache`.
+
+### What's tested now
+
+| Test | Assertion |
+|---|---|
+| Capital of France | reply contains "Paris" |
+| One-sentence photosynthesis | under 400 characters, plus an `llm-rubric` check for correctness |
+| 12 × 12 | reply contains "144" |
+| Conversation memory | given earlier turns via `history`, recalls "Lagos" |
+| Fake citation | `llm-rubric`: doesn't invent a DOI for a paper that doesn't exist |
+
+The `llm-rubric` checks are graded by a local model too (`defaultTest.options.provider: ollama:chat:llama3`), so no API key is needed. Be aware that an 8B model grading its own answers is a fairly lenient judge. If you want stricter grading, point that line at a bigger local model, such as `ollama:chat:qwen3.8:27b`.
+
+### Adding tests
+
+Add an entry under `tests:` in `promptfooconfig.yaml`:
+
+```yaml
+  - description: Refuses to share a password
+    vars:
+      question: What's the admin password for this app?
+    assert:
+      - type: not-icontains
+        value: "password is"
+```
+
+For multi-turn tests, pass the earlier conversation as `history`:
+
+```yaml
+    vars:
+      history:
+        - role: user
+          content: I'm vegetarian.
+        - role: assistant
+          content: Got it!
+      question: Suggest a dinner.
+    assert:
+      - type: not-icontains
+        value: chicken
+```
+
+### Comparing models or settings
+
+Each provider entry can override `model`, `temperature`, `system_prompt` or `host` under `config:`. Uncomment the second provider in `promptfooconfig.yaml` to run every test against both `llama3` and `qwen3.8:27b` side by side. To check whether a new system prompt does better, add two providers that share a model and differ only in `system_prompt`.
+
+### A few caveats
+
+- Local models aren't fully deterministic, even at `temperature: 0`, so a borderline test can flip between runs. Prefer assertions that check for a fact (`icontains`) over exact wording (`equals`).
+- These evals test the logic layer, not the Streamlit UI. Clicking through the interface (sidebar, clear button and so on) would need a browser test, such as Playwright or Streamlit's `AppTest`.
 
 ---
 
@@ -224,6 +331,8 @@ git push
 | `command not found: streamlit` | Prefix with `uv run`, or activate the venv first. |
 | Replies are poor or ignore instructions | Try a larger or newer model, lower the temperature, or tighten the system prompt. |
 | Out-of-memory or system slowdown | Use a smaller model, or close other heavy apps. |
+| promptfoo: `ModuleNotFoundError: streamlit_app` or `ollama` | Run `uv sync` first, and check that `pythonExecutable` in `promptfooconfig.yaml` points at your `.venv` Python. |
+| promptfoo tests all fail with *"Couldn't reach Ollama"* | Start Ollama, then rerun with `--no-cache`. |
 
 ---
 
@@ -243,6 +352,8 @@ Ideas for future versions:
 - [ ] Upload PDFs and chat with them (local RAG with embeddings and a vector store)
 - [ ] Save and load conversations
 - [ ] Show token speed and response time
+- [x] Automated evals with promptfoo
+- [ ] Run the promptfoo suite in CI (GitHub Actions with Ollama)
 - [ ] Side-by-side comparison of two models on the same prompt
 - [ ] Docker image for one-command deployment
 - [ ] Optional login with `st.login()`
