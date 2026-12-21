@@ -59,7 +59,7 @@ Every prompt and every response stays on your own machine. There are no API keys
 |---|---|
 | **macOS, Linux or Windows** | Developed and tested on macOS (Apple Silicon). |
 | **[Ollama](https://ollama.com/download)** | Must be installed and running. |
-| **At least one model** | e.g. `ollama pull llama3` (~4.7 GB). |
+| **At least one model** | e.g. `ollama pull llama3:latest` (~4.7 GB) or `ollama pull qwen3.8:27b` (~18 GB). |
 | **[uv](https://docs.astral.sh/uv/)** | Python package and environment manager. It installs Python 3.12 for you if needed. |
 | **RAM** | Roughly 8 GB free for an 8B model; much more for larger models (a 27B model is ~18 GB on disk). |
 
@@ -86,7 +86,7 @@ cd streamlit_app
 uv sync
 
 # 3. Make sure Ollama is running and has a model
-ollama pull llama3
+ollama pull llama3:latest     # or: ollama pull qwen3.8:27b
 ollama list
 
 # 4. Launch the app
@@ -103,7 +103,7 @@ No need to activate the virtual environment: `uv run` uses `.venv` automatically
 
 ## Usage
 
-1. **Pick a model** from the sidebar dropdown. It defaults to the first model whose name starts with `llama3`.
+1. **Pick a model** from the sidebar dropdown. It defaults to `llama3:latest`, falls back to `qwen3.8:27b` if that's the one you've pulled, and you can override it with `OLLAMA_MODEL` (see [Configuration](#configuration)).
 2. **Optionally adjust** the system prompt and temperature.
 3. **Chat.** The first message may take a few seconds while Ollama loads the model into memory. Later replies are much faster.
 4. **Clear chat** in the sidebar resets the conversation.
@@ -112,7 +112,7 @@ No need to activate the virtual environment: `uv run` uses `.venv` automatically
 
 | Model | Size | Good for |
 |---|---|---|
-| `llama3` (8B) | ~4.7 GB | Fast, light; general chat, drafting, summaries |
+| `llama3:latest` (8B) | ~4.7 GB | Fast, light; general chat, drafting, summaries |
 | `qwen3.8:27b` | ~18 GB | Stronger reasoning and technical answers; needs more RAM and is slower |
 
 Any model from the [Ollama library](https://ollama.com/library) works. Pull it and it appears in the dropdown:
@@ -139,6 +139,14 @@ By default the app connects to `http://localhost:11434`. To use Ollama running o
 OLLAMA_HOST=http://192.168.1.50:11434 uv run streamlit-app
 ```
 
+### Default model
+
+The app selects `llama3:latest` by default. To start with Qwen instead:
+
+```bash
+OLLAMA_MODEL=qwen3.8:27b uv run streamlit-app
+```
+
 ### Streamlit settings
 
 Create `.streamlit/config.toml` in the project root:
@@ -158,7 +166,7 @@ These live at the top of `app.py`:
 
 | Setting | Default |
 |---|---|
-| `DEFAULT_MODEL` | `"llama3"` |
+| `DEFAULT_MODEL` | `$OLLAMA_MODEL`, else `"llama3:latest"` |
 | System prompt | `"You are a helpful assistant. Keep answers short and clear."` |
 | Temperature | `0.7` |
 

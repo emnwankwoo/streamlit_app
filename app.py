@@ -4,7 +4,7 @@ Local chat app: Streamlit + Ollama.
 Setup:
     1. Install Ollama from https://ollama.com and start it (the desktop app,
        or `ollama serve` in a terminal).
-    2. Pull a model:            ollama pull llama3
+    2. Pull a model:            ollama pull llama3:latest   (or qwen3.8:27b)
     3. Install Python packages: pip install streamlit ollama
     4. Run the app:             streamlit run app.py
 
@@ -19,7 +19,13 @@ import streamlit as st
 # Where Ollama is listening. Override with an env var if it runs elsewhere,
 # e.g. OLLAMA_HOST=http://192.168.1.50:11434 streamlit run app.py
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-DEFAULT_MODEL = "llama3"
+
+# Model the sidebar selects first. Supported out of the box:
+#   llama3:latest  - 8B, fast, ~4.7 GB
+#   qwen3.8:27b    - 27B, stronger but slower, ~18 GB
+# Pick one without editing code: OLLAMA_MODEL=qwen3.8:27b streamlit run app.py
+SUPPORTED_MODELS = ["llama3:latest", "qwen3.8:27b"]
+DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", SUPPORTED_MODELS[0])
 
 
 @st.cache_resource
@@ -67,8 +73,10 @@ with st.sidebar:
 
     available = list_local_models(client)
     if available:
+        # Exact tag first, then any supported model that's pulled, then the first one.
+        preferred = [DEFAULT_MODEL] + [m for m in SUPPORTED_MODELS if m != DEFAULT_MODEL]
         default_idx = next(
-            (i for i, n in enumerate(available) if n.startswith(DEFAULT_MODEL)), 0
+            (available.index(m) for m in preferred if m in available), 0
         )
         model = st.selectbox("Model", available, index=default_idx)
     else:
@@ -76,6 +84,7 @@ with st.sidebar:
             f"Couldn't reach Ollama at {OLLAMA_HOST}, or no models are pulled yet."
         )
         model = st.text_input("Model", value=DEFAULT_MODEL)
+        st.caption("Pull one first: `ollama pull " + " ` or `ollama pull ".join(SUPPORTED_MODELS) + "`")
 
     system_prompt = st.text_area(
         "System prompt",
