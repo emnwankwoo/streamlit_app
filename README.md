@@ -257,7 +257,7 @@ npx promptfoo@latest view
 | Conversation memory | given earlier turns via `history`, recalls "Lagos" |
 | Fake citation | `llm-rubric`: doesn't invent a DOI for a paper that doesn't exist |
 
-The `llm-rubric` checks are graded by a local model too (`defaultTest.options.provider: ollama:chat:llama3`), so no API key is needed. Be aware that an 8B model grading its own answers is a fairly lenient judge. If you want stricter grading, point that line at a bigger local model, such as `ollama:chat:qwen3.8:27b`.
+The `llm-rubric` checks are graded by a local model too (`defaultTest.options.provider: ollama:chat:qwen3.8:27b`), so no API key is needed. Qwen is the largest model in the setup and isn't one of the models under test, so it never grades its own answers. The downside is that it's slow (19 GB). For quicker runs, point that line at `ollama:chat:llama3:latest`, though an 8B judge will be noticeably more lenient.
 
 ### Adding tests
 
@@ -289,7 +289,39 @@ For multi-turn tests, pass the earlier conversation as `history`:
 
 ### Comparing models or settings
 
-Each provider entry can override `model`, `temperature`, `system_prompt` or `host` under `config:`. Uncomment the second provider in `promptfooconfig.yaml` to run every test against both `llama3` and `qwen3.8:27b` side by side. To check whether a new system prompt does better, add two providers that share a model and differ only in `system_prompt`.
+Each provider entry can override `model`, `temperature`, `system_prompt` or `host` under `config:`. Out of the box, `promptfooconfig.yaml` runs every test against five models side by side:
+
+| Label | Ollama tag | Size | Pull |
+|---|---|---|---|
+| llama3 | `llama3:latest` | 4.7 GB | `ollama pull llama3` |
+| llama3.1 | `llama3.1:latest` | 4.9 GB | `ollama pull llama3.1` |
+| llama3.2 3b | `llama3.2:3b` | 2.0 GB | `ollama pull llama3.2:3b` |
+| phi4 | `phi4:latest` | 9.1 GB | `ollama pull phi4` |
+| deepseek-r1 8b | `deepseek-r1:8b` | 5.2 GB | `ollama pull deepseek-r1:8b` |
+
+The grader, `qwen3.8:27b` (19 GB), also has to be pulled. If a model isn't pulled, its column shows the provider's *"isn't installed"* error, and the other models still run. Comment out any entries you don't need.
+
+All the entries share their settings through a YAML anchor (`config: &base` on the first, `{ <<: *base, model: ... }` on the rest), so adding a model takes three lines:
+
+```yaml
+  - id: file://evals/provider.py
+    label: mistral
+    config: { <<: *base, model: "mistral:latest" }
+```
+
+With several models, run the tests one at a time so Ollama isn't constantly loading and unloading models:
+
+```bash
+npx promptfoo@latest eval --no-cache -j 1
+```
+
+A few things worth knowing when you read the results:
+
+- **deepseek-r1 is a reasoning model.** Depending on your Ollama version, its replies can start with a `<think>...</think>` block. Its provider entry has a `transform` that strips that block, so the assertions judge only the final answer. Its thinking still counts toward tokens, though, so expect its Provider token count to be several times the others'.
+- **Compare the smallest model with the biggest.** If `llama3.2:3b` passes everything `phi4` does, your tests are probably too easy to tell the models apart.
+- **`promptfoo view`** shows each model's answers side by side, with per-test token counts.
+
+To check whether a new system prompt does better, add two providers that share a model and differ only in `system_prompt`.
 
 ### A few caveats
 
