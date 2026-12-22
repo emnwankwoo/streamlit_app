@@ -221,7 +221,9 @@ promptfooconfig.yaml ──▶ evals/provider.py ──▶ streamlit_app/core.py
 1. takes the prompt (plus any earlier turns passed in the `history` var),
 2. builds the message list with `core.build_messages()`, the same function the UI uses,
 3. calls `core.get_reply()`, which wraps the same streaming call the UI makes,
-4. returns the text along with the model, temperature and elapsed time as metadata.
+4. returns the text, the token counts Ollama reports (`tokenUsage`), and the model, temperature and elapsed time as metadata.
+
+Those token counts are what fill promptfoo's `Total Tokens` line. It's split into the app's own replies and `Grading`, which is the tokens the `llm-rubric` judge used. One quirk: Ollama reuses cached prompt prefixes, so a test's prompt count can come out lower than the real context size, often after the first test.
 
 ### Prerequisites
 

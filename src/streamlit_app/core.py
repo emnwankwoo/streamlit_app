@@ -59,8 +59,13 @@ def stream_reply(
     model: str,
     messages: list[Message],
     temperature: float = DEFAULT_TEMPERATURE,
+    usage: dict[str, int] | None = None,
 ) -> Iterator[str]:
-    """Yield the reply piece by piece as the local model generates it."""
+    """Yield the reply piece by piece as the local model generates it.
+
+    Pass a dict as `usage` to have it filled with token counts once the
+    stream finishes: {"prompt": ..., "completion": ..., "total": ...}.
+    """
     stream = client.chat(
         model=model,
         messages=messages,
@@ -68,7 +73,29 @@ def stream_reply(
         options={"temperature": temperature},
     )
     for chunk in stream:
+        if usage is not None and _field(chunk, "done"):
+            usage.update(token_usage(chunk))
         yield chunk["message"]["content"]
+
+
+def _field(chunk, name: str):
+    """Read a field from an ollama response object or a plain dict."""
+    value = getattr(chunk, name, None)
+    if value is None and isinstance(chunk, dict):
+        value = chunk.get(name)
+    return value
+
+
+def token_usage(final_chunk) -> dict[str, int]:
+    """Token counts from Ollama's last streamed chunk.
+
+    Ollama reports them only on the chunk where done=True. `prompt_eval_count`
+    can be missing or small when Ollama reuses a cached prompt prefix, so the
+    prompt figure is "tokens Ollama actually processed", not the full context.
+    """
+    prompt = _field(final_chunk, "prompt_eval_count") or 0
+    completion = _field(final_chunk, "eval_count") or 0
+    return {"prompt": prompt, "completion": completion, "total": prompt + completion}
 
 
 def get_reply(
@@ -76,6 +103,7 @@ def get_reply(
     model: str,
     messages: list[Message],
     temperature: float = DEFAULT_TEMPERATURE,
+    usage: dict[str, int] | None = None,
 ) -> str:
     """Same call as the app makes, joined into one string (handy for evals)."""
-    return "".join(stream_reply(client, model, messages, temperature))
+    return "".join(stream_reply(client, model, messages, temperature, usage))
