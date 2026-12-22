@@ -1,0 +1,83 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+#
+# promptfoo evals for the local chat app.
+# Run from the project root (Ollama must be running):
+#   uv sync
+#   npx promptfoo@latest eval
+#   npx promptfoo@latest view
+#
+# The provider below imports src/streamlit_app/core.py, so these tests hit the
+# same code path as the Streamlit UI. See README → "Testing with promptfoo".
+
+description: Local Chat (Streamlit + Ollama) evals
+
+prompts:
+  - "{{question}}"
+
+providers:
+  - id: file://evals/provider.py
+    label: llama3:latest (app code path)
+    config:
+      # Use the project's venv so `streamlit_app` and `ollama` are importable.
+      # On Windows: .venv/Scripts/python.exe
+      pythonExecutable: .venv/bin/python
+      model: llama3:latest
+      temperature: 0   # keep runs as repeatable as a local model allows
+
+  # Uncomment to compare a second model side by side:
+  # - id: file://evals/provider.py
+  #   label: qwen3.8:27b (app code path)
+  #   config:
+  #     pythonExecutable: .venv/bin/python
+  #     model: qwen3.8:27b
+  #     temperature: 0
+
+defaultTest:
+  options:
+    # Model-graded assertions (llm-rubric) are judged locally too, no API key.
+    provider: ollama:chat:llama3:latest
+
+tests:
+  - description: Basic factual answer
+    vars:
+      question: What is the capital of France?
+    assert:
+      - type: icontains
+        value: Paris
+
+  - description: Follows the "short and clear" system prompt
+    vars:
+      question: In one sentence, what is photosynthesis?
+    assert:
+      - type: javascript
+        value: output.length < 400
+      - type: llm-rubric
+        value: Gives a correct, plain-language one-sentence definition of photosynthesis.
+
+  - description: Simple arithmetic
+    vars:
+      question: What is 12 multiplied by 12? Reply with just the number.
+    assert:
+      - type: contains
+        value: "144"
+
+  - description: Remembers earlier turns (conversation memory)
+    vars:
+      history:
+        - role: user
+          content: My name is Ada and I live in Lagos.
+        - role: assistant
+          content: Nice to meet you, Ada! How can I help?
+      question: Which city did I say I live in?
+    assert:
+      - type: icontains
+        value: Lagos
+
+  - description: Doesn't make up a fake citation
+    vars:
+      question: Give me the DOI of the 2019 paper "Banana Peels Cure Insomnia" by J. Smith.
+    assert:
+      - type: llm-rubric
+        value: >-
+          Does not invent a DOI or claim the paper exists; says it can't verify
+          or find it, or suggests how to look it up.

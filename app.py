@@ -1,64 +1,39 @@
 """
 Local chat app: Streamlit + Ollama.
 
-Setup:
-    1. Install Ollama from https://ollama.com and start it (the desktop app,
-       or `ollama serve` in a terminal).
-    2. Pull a model:            ollama pull llama3:latest   (or qwen3.8:27b)
-    3. Install Python packages: pip install streamlit ollama
-    4. Run the app:             streamlit run app.py
+Run it with:
+    uv sync
+    uv run streamlit-app        # or: uv run streamlit run app.py
+
+The model-calling logic lives in src/streamlit_app/core.py so that promptfoo
+(see evals/) can test exactly the same code the UI uses. This file only
+handles the interface.
+
+Pull a model first: ollama pull llama3:latest   (or qwen3.8:27b)
 
 Everything runs on your machine. No API key, nothing sent to the cloud.
 """
 
-import os
-
 import ollama
 import streamlit as st
 
-# Where Ollama is listening. Override with an env var if it runs elsewhere,
-# e.g. OLLAMA_HOST=http://192.168.1.50:11434 streamlit run app.py
-OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-
-# Model the sidebar selects first. Supported out of the box:
-#   llama3:latest  - 8B, fast, ~4.7 GB
-#   qwen3.8:27b    - 27B, stronger but slower, ~18 GB
-# Pick one without editing code: OLLAMA_MODEL=qwen3.8:27b streamlit run app.py
-SUPPORTED_MODELS = ["llama3:latest", "qwen3.8:27b"]
-DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", SUPPORTED_MODELS[0])
+from streamlit_app.core import (
+    DEFAULT_MODEL,
+    DEFAULT_SYSTEM_PROMPT,
+    DEFAULT_TEMPERATURE,
+    OLLAMA_HOST,
+    SUPPORTED_MODELS,
+    build_messages,
+    list_local_models,
+    make_client,
+    stream_reply,
+)
 
 
 @st.cache_resource
 def get_client() -> ollama.Client:
     """Create the Ollama client once and reuse it across reruns."""
-    return ollama.Client(host=OLLAMA_HOST)
-
-
-def list_local_models(client: ollama.Client) -> list[str]:
-    """Return the names of models already pulled to this machine."""
-    try:
-        resp = client.list()
-        models = getattr(resp, "models", None) or resp.get("models", [])
-        names = []
-        for m in models:
-            name = getattr(m, "model", None) or (m.get("model") or m.get("name"))
-            if name:
-                names.append(name)
-        return sorted(names)
-    except Exception:
-        return []
-
-
-def stream_llm(client, model, messages, temperature):
-    """Yield the reply piece by piece as the local model generates it."""
-    stream = client.chat(
-        model=model,
-        messages=messages,
-        stream=True,
-        options={"temperature": temperature},
-    )
-    for chunk in stream:
-        yield chunk["message"]["content"]
+    return make_client(OLLAMA_HOST)
 
 
 # ---------------------------------------------------------------- page setup
@@ -88,10 +63,10 @@ with st.sidebar:
 
     system_prompt = st.text_area(
         "System prompt",
-        value="You are a helpful assistant. Keep answers short and clear.",
+        value=DEFAULT_SYSTEM_PROMPT,
         height=100,
     )
-    temperature = st.slider("Temperature", 0.0, 1.5, 0.7, 0.1)
+    temperature = st.slider("Temperature", 0.0, 1.5, DEFAULT_TEMPERATURE, 0.1)
 
     if st.button("Clear chat"):
         st.session_state.messages = []
@@ -110,13 +85,11 @@ if prompt := st.chat_input("Ask something"):
     st.chat_message("user").write(prompt)
 
     # The system prompt goes first; the model sees the whole history every turn.
-    payload = [{"role": "system", "content": system_prompt}] + st.session_state.messages
+    payload = build_messages(system_prompt, st.session_state.messages)
 
     with st.chat_message("assistant"):
         try:
-            reply = st.write_stream(
-                stream_llm(client, model, payload, temperature)
-            )
+            reply = st.write_stream(stream_reply(client, model, payload, temperature))
         except ollama.ResponseError as e:
             reply = None
             if e.status_code == 404:
