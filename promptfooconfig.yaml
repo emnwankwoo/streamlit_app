@@ -3,10 +3,11 @@
 # promptfoo evals for the local chat app.
 # Run from the project root (Ollama must be running):
 #   uv sync
-#   npx promptfoo@latest eval
+#   npx promptfoo@latest eval --no-cache -j 1   # -j 1: one test at a time, so
+#                                               # Ollama isn't juggling models
 #   npx promptfoo@latest view
 #
-# The provider below imports src/streamlit_app/core.py, so these tests hit the
+# The providers below import src/streamlit_app/core.py, so these tests hit the
 # same code path as the Streamlit UI. See README → "Testing with promptfoo".
 
 description: Local Chat (Streamlit + Ollama) evals
@@ -15,27 +16,43 @@ prompts:
   - "{{question}}"
 
 providers:
+  # Every test runs once per model below, side by side. All five go through the
+  # app's own code path (evals/provider.py -> core.py); only `model` changes.
+  # Comment out any you don't want in a given run.
   - id: file://evals/provider.py
-    label: llama3:latest (app code path)
-    config:
+    label: llama3
+    config: &base
       # Use the project's venv so `streamlit_app` and `ollama` are importable.
       # On Windows: .venv/Scripts/python.exe
       pythonExecutable: .venv/bin/python
-      model: llama3:latest
       temperature: 0   # keep runs as repeatable as a local model allows
+      model: llama3:latest
 
-  # Uncomment to compare a second model side by side:
-  # - id: file://evals/provider.py
-  #   label: qwen3.8:27b (app code path)
-  #   config:
-  #     pythonExecutable: .venv/bin/python
-  #     model: qwen3.8:27b
-  #     temperature: 0
+  - id: file://evals/provider.py
+    label: llama3.1
+    config: { <<: *base, model: "llama3.1:latest" }
+
+  - id: file://evals/provider.py
+    label: llama3.2 3b
+    config: { <<: *base, model: "llama3.2:3b" }
+
+  - id: file://evals/provider.py
+    label: phi4
+    config: { <<: *base, model: "phi4:latest" }
+
+  - id: file://evals/provider.py
+    label: deepseek-r1 8b
+    config: { <<: *base, model: "deepseek-r1:8b" }
+    # Reasoning model: drop its <think>...</think> block so assertions judge the
+    # final answer, not the scratch work (which could mention "Lagos" by luck).
+    transform: output.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
 
 defaultTest:
   options:
-    # Model-graded assertions (llm-rubric) are judged locally too, no API key.
-    provider: ollama:chat:llama3:latest
+    # Model-graded assertions (llm-rubric) are judged locally, no API key.
+    # qwen3.8:27b is the largest model here and isn't in the list above, so it
+    # never grades its own answers. For quicker runs, use ollama:chat:llama3:latest.
+    provider: ollama:chat:qwen3.8:27b
 
 tests:
   - description: Basic factual answer
