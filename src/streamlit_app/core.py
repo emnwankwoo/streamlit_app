@@ -16,7 +16,13 @@ import ollama
 # Where Ollama is listening. Override with an env var if it runs elsewhere,
 # e.g. OLLAMA_HOST=http://192.168.1.50:11434 uv run streamlit-app
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-DEFAULT_MODEL = "llama3"
+
+# Model the app selects first. Supported out of the box:
+#   llama3:latest  - 8B, fast, ~4.7 GB
+#   qwen3.8:27b    - 27B, stronger but slower, ~18 GB
+# Pick one without editing code: OLLAMA_MODEL=qwen3.8:27b uv run streamlit-app
+SUPPORTED_MODELS = ["llama3:latest", "qwen3.8:27b"]
+DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", SUPPORTED_MODELS[0])
 DEFAULT_SYSTEM_PROMPT = "You are a helpful assistant. Keep answers short and clear."
 DEFAULT_TEMPERATURE = 0.7
 

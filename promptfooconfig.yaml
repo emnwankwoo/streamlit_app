@@ -16,12 +16,12 @@ prompts:
 
 providers:
   - id: file://evals/provider.py
-    label: llama3 (app code path)
+    label: llama3:latest (app code path)
     config:
       # Use the project's venv so `streamlit_app` and `ollama` are importable.
       # On Windows: .venv/Scripts/python.exe
       pythonExecutable: .venv/bin/python
-      model: llama3
+      model: llama3:latest
       temperature: 0   # keep runs as repeatable as a local model allows
 
   # Uncomment to compare a second model side by side:
@@ -35,7 +35,7 @@ providers:
 defaultTest:
   options:
     # Model-graded assertions (llm-rubric) are judged locally too, no API key.
-    provider: ollama:chat:llama3
+    provider: ollama:chat:llama3:latest
 
 tests:
   - description: Basic factual answer

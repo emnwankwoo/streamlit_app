@@ -9,6 +9,8 @@ The model-calling logic lives in src/streamlit_app/core.py so that promptfoo
 (see evals/) can test exactly the same code the UI uses. This file only
 handles the interface.
 
+Pull a model first: ollama pull llama3:latest   (or qwen3.8:27b)
+
 Everything runs on your machine. No API key, nothing sent to the cloud.
 """
 
@@ -20,6 +22,7 @@ from streamlit_app.core import (
     DEFAULT_SYSTEM_PROMPT,
     DEFAULT_TEMPERATURE,
     OLLAMA_HOST,
+    SUPPORTED_MODELS,
     build_messages,
     list_local_models,
     make_client,
@@ -45,8 +48,10 @@ with st.sidebar:
 
     available = list_local_models(client)
     if available:
+        # Exact tag first, then any supported model that's pulled, then the first one.
+        preferred = [DEFAULT_MODEL] + [m for m in SUPPORTED_MODELS if m != DEFAULT_MODEL]
         default_idx = next(
-            (i for i, n in enumerate(available) if n.startswith(DEFAULT_MODEL)), 0
+            (available.index(m) for m in preferred if m in available), 0
         )
         model = st.selectbox("Model", available, index=default_idx)
     else:
@@ -54,6 +59,7 @@ with st.sidebar:
             f"Couldn't reach Ollama at {OLLAMA_HOST}, or no models are pulled yet."
         )
         model = st.text_input("Model", value=DEFAULT_MODEL)
+        st.caption("Pull one first: `ollama pull " + " ` or `ollama pull ".join(SUPPORTED_MODELS) + "`")
 
     system_prompt = st.text_area(
         "System prompt",
